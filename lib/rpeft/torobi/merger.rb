@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 
 module RPEFT
   module Torobi
@@ -36,7 +37,30 @@ module RPEFT
           session.import_adapter!(adapter_dir, adapter:)
           session.export_model!(output_dir, from: base_dir, merge: adapter, model: "m")
         end
+        stop_at_end_of_turn(base_dir, output_dir, adapter)
         "float32"
+      end
+
+      private
+
+      # A model whose end-of-turn row was trained now writes that token, so any tool that reads the
+      # generation config stops there, as instruct models ship it (rpeft's Python backend does the
+      # same: the token first, then what the config listed).
+      def stop_at_end_of_turn(base_dir, output_dir, adapter)
+        return unless adapter.tokens?
+
+        text = Text.new(base_dir)
+        marker = text.end_of_turn_id
+        return unless marker && adapter.tokens.include?(marker)
+
+        listed = text.stop_ids
+        return if listed.include?(marker)
+
+        path = File.join(output_dir, "generation_config.json")
+        config = File.file?(path) ? JSON.parse(File.read(path)) : {}
+        File.write(path, JSON.pretty_generate(config.merge("eos_token_id" => [marker] + listed)))
+      ensure
+        text&.close
       end
     end
   end

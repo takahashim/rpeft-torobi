@@ -190,16 +190,76 @@ class TrainerTest < Minitest::Test
     assert_equal 8, train(dataset_path: path, dataset_format: "messages")["num_examples"]
   end
 
-  def test_chat_data_on_a_base_model_that_never_ends_a_turn_is_refused
+  def chat_data(path = File.join(@tmp, "chat.jsonl"))
+    File.write(path, (1..8).map do |i|
+      JSON.generate("messages" => [{ "role" => "user", "content" => "q#{i}" },
+                                   { "role" => "assistant", "content" => "a#{i}" }])
+    end.join("\n"))
+    path
+  end
+
+  def base_that_never_ends_a_turn
     File.write(File.join(@base, "generation_config.json"),
                JSON.generate("eos_token_id" => TinyModel.vocab.size))
-    path = File.join(@tmp, "chat.jsonl")
-    File.write(path, JSON.generate("messages" => [{ "role" => "user", "content" => "q" },
-                                                  { "role" => "assistant", "content" => "a" }]))
-    error = assert_raises(RPEFT::ConfigurationError) { train(dataset_path: path, dataset_format: "messages") }
+  end
 
-    assert_match(/does not stop at the end of a turn/, error.message)
-    assert_match(/instruct model/, error.message)
+  def im_end = TinyModel.vocab.size + 2
+
+  # What rpeft's Python backend does for such a model (PEFT's `trainable_token_indices`): the row
+  # of the token that ends a turn is trained with the adapter, or the model would never write it.
+  def test_chat_data_on_a_base_model_that_never_ends_a_turn_trains_the_row_of_the_end_of_turn
+    base_that_never_ends_a_turn
+    result = train(dataset_path: chat_data, dataset_format: "messages")
+    file = ::Torobi::AdapterFile.read(@out)
+
+    assert_equal [im_end], file.lora.tokens
+    assert_equal [im_end],
+                 JSON.parse(File.read(File.join(@out, "adapter_config.json")))["trainable_token_indices"]
+    assert_includes file.tensors.keys, "model.embed_tokens.trainable_tokens_delta"
+    assert_operator result["trainable_params"], :>, TinyModel::HIDDEN, "the row is trained as well"
+  end
+
+  def test_an_instruct_model_trains_no_row
+    train(dataset_path: chat_data, dataset_format: "messages")
+
+    assert_empty ::Torobi::AdapterFile.read(@out).lora.tokens
+    refute_includes ::Torobi::AdapterFile.read(@out).tensors.keys, "model.embed_tokens.trainable_tokens_delta"
+  end
+
+  def test_text_data_trains_no_row_whatever_the_model
+    base_that_never_ends_a_turn
+    train
+
+    assert_empty ::Torobi::AdapterFile.read(@out).lora.tokens
+  end
+
+  def test_the_row_is_in_the_merged_model_and_the_model_now_stops_at_the_end_of_a_turn
+    base_that_never_ends_a_turn
+    train(dataset_path: chat_data, dataset_format: "messages", learning_rate: 5e-2)
+    merged = File.join(@tmp, "merged")
+    RPEFT::Torobi::Merger.new.merge(base_dir: @base, adapter_dir: @out, output_dir: merged)
+
+    assert_equal [im_end, TinyModel.vocab.size],
+                 JSON.parse(File.read(File.join(merged, "generation_config.json")))["eos_token_id"]
+    base = TinyModel.read_safetensors(File.join(@base,
+                                                "model.safetensors"))["model.embed_tokens.weight"][:data]
+    after = TinyModel.read_safetensors(File.join(merged,
+                                                 "model.safetensors"))["model.embed_tokens.weight"][:data]
+    dim = TinyModel::HIDDEN
+
+    refute_equal base[im_end * dim, dim], after[im_end * dim, dim], "the row moved"
+    assert_equal base[0, im_end * dim], after[0, im_end * dim], "the rows before it did not"
+    assert_equal base[((im_end + 1) * dim)..], after[((im_end + 1) * dim)..], "nor the ones after"
+  end
+
+  def test_targets_that_are_the_embeddings_cannot_also_have_the_row_trained
+    base_that_never_ends_a_turn
+    lora = { "r" => 2, "alpha" => 4, "dropout" => 0.0, "target_modules" => %w[q_proj embed_tokens] }
+    error = assert_raises(RPEFT::ConfigurationError) do
+      train(dataset_path: chat_data, dataset_format: "messages", lora:)
+    end
+
+    assert_match(/embeddings or the output layer/, error.message)
   end
 
   def test_what_torobi_cannot_train_is_refused_with_the_reason

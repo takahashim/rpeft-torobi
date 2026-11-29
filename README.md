@@ -49,13 +49,18 @@ On an M2, Qwen2.5-0.5B on rpeft's `ruby_answers.jsonl` with rpeft's defaults (ra
 does not fit is trained in parts whose gradients add up to the batch's
 (`RPEFT_TOROBI_PART_TOKENS`, 2048 tokens by default).
 
+**A base model trained on `messages`** (one that never writes the end of a turn) has the row of the chat
+template's end-of-turn token trained with the adapter, as rpeft's Python backend does (PEFT's
+`trainable_token_indices`). Without it LoRA alone does not teach the model to end its replies: on Qwen2.5-0.5B
+the reply to a question runs on to the limit (`# => 1 onDataChange` over and over), and with the row it is
+`[1, 2, 3, 4].min` and `# => 1`, then stops. The merged model lists the token among those generation stops at.
+
 It is not the same run as Python's, and cannot be: the random numbers (the order of the examples, the
 adapter's start, the dropout masks) are MLX's, and every batch is padded to one length for the run, where the
 Trainer pads each to its longest. Two things are refused rather than done differently:
 
-- `messages` data on a **base** model that never writes the end of a turn. rpeft's Python backend also trains
-  the end-of-turn token's embedding then, which torobi cannot yet; use an instruct model, or `text` or
-  instruction data.
+- `target_modules` that name the embeddings or the output layer, when the end-of-turn token's row is also to
+  be trained (below): rpeft's Python backend leaves the row to LoRA there, which torobi cannot.
 - `device: :cpu` and `:cuda`: training is on the Apple GPU.
 
 The GGUF file is the one llama.cpp's own converter writes: every tensor of Qwen2.5-0.5B is the same bytes

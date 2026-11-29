@@ -42,8 +42,9 @@ module RPEFT
         train_data = encode(text, @config.fetch("dataset_path"), @config.fetch("dataset_format"),
                             "dataset")
         eval_data = encode_eval(text)
+        tokens = tokens_to_train(text)
         text.close
-        run(base, train_data, eval_data, started, &)
+        run(base, train_data, eval_data, tokens, started, &)
       end
 
       private
@@ -71,24 +72,27 @@ module RPEFT
         text = @text_class.new(base)
         text.check_template!
         text.check_no_bos!
-        guard_end_of_turn(text)
         text
       end
 
-      # A base model that never writes the end of a turn would not learn to from LoRA alone, and
-      # rpeft's Python backend trains the rows of the token too (PEFT's `trainable_token_indices`).
-      # torobi cannot train part of a table yet, so this is said rather than done halfway.
-      def guard_end_of_turn(text)
-        return unless @config["dataset_format"] == "messages" && text.template?
+      # The rows to train: a base model that never writes the end of a turn would not learn to from
+      # LoRA alone, so when it is trained on messages, the row of the chat template's end-of-turn token
+      # is trained with the adapter (PEFT's `trainable_token_indices`, as rpeft's Python backend does).
+      # None for a model that stops at it already (an instruct model), and for data that has no turns.
+      def tokens_to_train(text)
+        return [] unless @config["dataset_format"] == "messages" && text.template?
 
         marker = text.end_of_turn_id
-        return if marker.nil? || text.stop_ids.include?(marker)
+        return [] if marker.nil? || text.stop_ids.include?(marker)
 
-        raise ConfigurationError,
-              "#{@config["base_model"]} does not stop at the end of a turn (its generation config " \
-              "does not list the chat template's end token), so training it on messages would " \
-              "also have to train that token's embedding, which rpeft-torobi cannot yet: use an " \
-              "instruct model, or train on text or instruction data"
+        targets = Array(@config.dig("lora", "target_modules")).map(&:to_s)
+        if targets.intersect?(%w[embed_tokens lm_head])
+          raise ConfigurationError,
+                "target_modules names the embeddings or the output layer, and the end-of-turn token's row " \
+                "is trained there too: rpeft-torobi cannot do both"
+        end
+
+        [marker]
       end
 
       def encoder(text, format)
@@ -107,18 +111,18 @@ module RPEFT
                "eval_dataset")
       end
 
-      def run(base, train_data, eval_data, started, &on_progress)
+      def run(base, train_data, eval_data, tokens, started, &on_progress)
         lora = @config.fetch("lora")
         targets = Array(lora["target_modules"] || DEFAULT_TARGETS).map(&:to_s)
         adapter = ::Torobi::LoRA.new(rank: lora.fetch("r"), alpha: lora.fetch("alpha"), on: targets,
-                                     dropout: lora.fetch("dropout", 0.0))
+                                     dropout: lora.fetch("dropout", 0.0), tokens:)
         model_config = ::Torobi::Models::Llama.from_config_file(File.join(base, "config.json"))
         examples = train_data.examples + (eval_data&.examples || [])
         seq = sequence_length(examples)
         graph = ::Torobi::Models::Llama.causal_lm(model_config, seq:, adapter:)
         run_config = ::Torobi::GraphConfig.new(models: { m: graph },
                                                objective: objective(graph, seq))
-        batcher = Batcher.new(model_config, seq)
+        batcher = Batcher.new(model_config, seq, tokens)
         output_dir = @config.fetch("output_dir")
 
         ::Torobi::Session.open(run_config, pretrained: { m: base }, fresh: adapter.fresh(run_config),
@@ -186,9 +190,14 @@ task_type: "CAUSAL_LM")
       class Batcher
         attr_reader :seq
 
-        def initialize(model_config, seq)
+        def initialize(model_config, seq, tokens = [])
           @pad = model_config.pad_token_id
           @seq = seq
+          # What the graph reads for the rows it trains: the same for every batch.
+          return if tokens.empty?
+
+          @columns = ::Torobi::TensorData.from_a([model_config.vocab_size],
+                                                 (0...model_config.vocab_size).map(&:to_f))
         end
 
         # `denominator` is how many positions the loss is a mean over: the whole batch's, so that
@@ -205,7 +214,7 @@ task_type: "CAUSAL_LM")
                                                  dtype: :i32),
             kept: ::Torobi::TensorData.from_a([examples.size, @seq], kept.flatten),
             denominator: ::Torobi::TensorData.from_a([], [denominator.to_f])
-          }
+          }.merge(@columns ? { token_columns: @columns } : {})
         end
 
         # How many positions of these examples the loss reads: a label is predicted from the

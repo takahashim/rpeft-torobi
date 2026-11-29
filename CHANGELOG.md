@@ -21,3 +21,7 @@ First step: rpeft's backend on torobi and opokay.
   `llama-quantize` as before. A stand-in for a change to rpeft, applied only by `use!` and only while this
   is the backend in use.
 - `rpeft doctor` names opokay as the GGUF converter.
+- A base model trained on `messages` has the row of the end-of-turn token trained too (PEFT's
+  `trainable_token_indices`), and the merged model's generation config lists it. This replaces the refusal
+  `train_lora` had for that case. Needs a torobi with `LoRA.new(tokens:)`.
+
