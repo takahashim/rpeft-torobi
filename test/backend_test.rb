@@ -40,12 +40,13 @@ class BackendTest < Minitest::Test
     assert_equal "degraded", RPEFT::Diagnosis.new(backend:).report["status"]
   end
 
-  def test_training_says_it_is_not_there_yet
-    error = assert_raises(RPEFT::TrainingError) do
-      RPEFT.backend.train_lora("base_model" => "x")
+  def test_a_model_that_is_not_there_is_a_model_load_error
+    error = assert_raises(RPEFT::ModelLoadError) do
+      RPEFT::Backend::Torobi.new.train_lora("base_model" => File.join(@tmp, "nowhere"),
+                                            "dataset_path" => "x", "dataset_format" => "text")
     end
 
-    assert_match(/does not train yet/, error.message)
+    assert_match(/neither a directory nor a Hugging Face model id/, error.message)
   end
 
   def test_generate_goes_through_rpeft_s_model

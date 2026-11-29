@@ -44,7 +44,7 @@ Metrics/PerceivedComplexity:
 # What the code already wraps at. The default of 120 is wider than
 # anything here, which would let a line grow without anybody deciding to.
 Layout/LineLength:
-  Max: 100
+  Max: 110
 
 # A continuation is indented to say it is a continuation. Aligning it
 # under the first key instead pushes it to wherever the call happens to

@@ -17,10 +17,14 @@ module RPEFT
         @models = models
       end
 
-      def train_lora(_config)
-        raise TrainingError,
-              "rpeft-torobi #{RPEFT::Torobi::VERSION} does not train yet: it merges adapters and " \
-              "generates. Train with the Python backend, or wait for the next release."
+      # Trains an adapter and writes it to `config["output_dir"]`; the block gets each log line
+      # and each evaluation as a Hash, and what it raises ends the run.
+      def train_lora(config, &)
+        RPEFT::Torobi::Trainer.new(config, models: @models).train(&)
+      rescue RPEFT::Error
+        raise
+      rescue ::Torobi::Error, ArgumentError, SystemCallError, Opokay::Error => e
+        raise TrainingError, e.message
       end
 
       def merge_lora(config)

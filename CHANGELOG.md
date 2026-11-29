@@ -12,4 +12,7 @@ First step: rpeft's backend on torobi and opokay.
   `temperature` or `top_p` is given, then sampled with Transformers' defaults for the rest.
 - Models by directory, by id from the Hugging Face cache, or fetched from the Hub into that cache.
 - `detect_device`, `diagnostics`; `RPEFT.check` and `rpeft doctor` say what this runs on.
-- `train_lora` raises `TrainingError`: not yet.
+- `train_lora`: LoRA fine-tuning on torobi, with the defaults of the Hugging Face `Trainer`. The data is
+  cut as rpeft's `_data.py` cuts it (an example is tokenized whole, and the answer is what the text up to
+  it does not account for), tokenizing and writing chat templates with opokay. Progress, evaluation each
+  epoch, checkpoints and resuming, and the adapter written as PEFT reads it.

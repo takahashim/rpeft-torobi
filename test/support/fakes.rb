@@ -57,3 +57,42 @@ class FakeMerger
     "float32"
   end
 end
+
+# A tokenizer and chat template with the properties the dataset encoder has to be careful about:
+# "ab" is one token (so the text up to an "a" does not tokenize as a prefix of the whole) and a
+# transcript is written as ChatML.
+class FakeText
+  MERGED = 1000
+  EOS = 0
+
+  attr_accessor :rewrites_earlier_turns
+
+  def encode(texts)
+    texts.map do |text|
+      ids = []
+      chars = text.chars
+      until chars.empty?
+        char = chars.shift
+        if char == "a" && chars.first == "b"
+          chars.shift
+          ids << MERGED
+        else
+          ids << char.ord
+        end
+      end
+      ids
+    end
+  end
+
+  def render(messages, generation_prompt: false)
+    text = messages.each_with_index.map do |m, i|
+      content = m["content"]
+      content += " (edited)" if rewrites_earlier_turns && m["role"] == "assistant" && i < messages.size - 1
+      "<|im_start|>#{m["role"]}\n#{content}<|im_end|>\n"
+    end.join
+    generation_prompt ? "#{text}<|im_start|>assistant\n" : text
+  end
+
+  def control_tokens = ["<|im_start|>", "<|im_end|>"]
+  def eos_id = EOS
+end

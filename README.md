@@ -27,7 +27,7 @@ $ rpeft-torobi generate --model ruby-model --prompt "The capital of France is"
 Requiring `rpeft/torobi` changes nothing by itself; rpeft keeps its Python backend until
 `RPEFT::Torobi.use!`.
 
-## Status: 0.0.1, a first step
+## Status: 0.0.1
 
 | | |
 | --- | --- |
@@ -36,8 +36,25 @@ Requiring `rpeft/torobi` changes nothing by itself; rpeft keeps its Python backe
 | `Adapter#generate` | works, by merging the adapter into a temporary copy of its base once, and generating from that |
 | models from the Hub | works, into the cache Python's `huggingface_hub` keeps (safetensors only) |
 | `RPEFT.check`, `rpeft doctor` | works |
-| `RPEFT::LoRA.train` | **not yet** (`TrainingError`). Next |
+| `RPEFT::LoRA.train` | works, for `text`, instruction and `messages` data (see below) |
 | `Model#export_gguf` | **not yet** through this: rpeft still calls llama.cpp's Python converter. `opokay convert` is the replacement |
+
+Training follows the Hugging Face `Trainer` that rpeft's Python backend drives: AdamW (0.9, 0.999, no
+weight decay), a rate that falls in a line to zero, gradients clipped to a norm of 1, a log line every five
+steps with the loss averaged over them, an evaluation at the end of each epoch, `checkpoints:` and `resume:`.
+On an M2, Qwen2.5-0.5B on rpeft's `ruby_answers.jsonl` with rpeft's defaults (rank 8, 3 epochs, batch 4,
+`max_length` 512) takes 24 seconds and a peak of 3.7 GiB, and the loss goes from 1.9 to 0.7. A batch that
+does not fit is trained in parts whose gradients add up to the batch's
+(`RPEFT_TOROBI_PART_TOKENS`, 2048 tokens by default).
+
+It is not the same run as Python's, and cannot be: the random numbers (the order of the examples, the
+adapter's start, the dropout masks) are MLX's, and every batch is padded to one length for the run, where the
+Trainer pads each to its longest. Two things are refused rather than done differently:
+
+- `messages` data on a **base** model that never writes the end of a turn. rpeft's Python backend also trains
+  the end-of-turn token's embedding then, which torobi cannot yet; use an instruct model, or `text` or
+  instruction data.
+- `device: :cpu` and `:cuda`: training is on the Apple GPU.
 
 What it covers is a short list for now: **Qwen2 and Qwen2.5 models** (the architecture torobi and opokay
 both read), **on Apple Silicon** (torobi on MLX, opokay on Metal), with an adapter that is a plain LoRA

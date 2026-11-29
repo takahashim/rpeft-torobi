@@ -1,0 +1,239 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+# `train_lora` on a model small enough to write for the test, with the real torobi and the real
+# opokay worker (it tokenizes). Each run takes a second or less.
+class TrainerTest < Minitest::Test
+  def setup
+    super
+    skip "torobi's extension is not compiled" unless defined?(::Torobi::Session)
+    skip "no opokay binary" unless File.executable?(Opokay::Worker.bin)
+    @base = TinyModel.write_model(File.join(@tmp, "base"))
+    @out = File.join(@tmp, "adapter")
+    @data = File.join(@tmp, "train.jsonl")
+    File.write(@data, (1..12).map do |i|
+      JSON.generate("text" => "the quick fox #{i % 3} jumps")
+    end.join("\n"))
+  end
+
+  def config(**overrides)
+    { "base_model" => @base, "dataset_path" => @data, "dataset_format" => "text", "output_dir" => @out,
+      "text_field" => "text", "device" => "mps", "max_length" => 64, "epochs" => 2, "batch_size" => 4,
+      "learning_rate" => 2e-2, "train_on_prompt" => false, "logging_steps" => 2, "seed" => 42,
+      "trust_remote_code" => false, "save_strategy" => "no", "resume_from_checkpoint" => false,
+      "lora" => { "r" => 2, "alpha" => 4, "dropout" => 0.0, "target_modules" => nil } }
+      .merge(overrides.transform_keys(&:to_s))
+  end
+
+  def train(**overrides, &)
+    FileUtils.mkdir_p(@out)
+    RPEFT::Backend::Torobi.new.train_lora(config(**overrides), &)
+  end
+
+  def adapter_tensors(dir = @out) = ::Torobi::AdapterFile.read(dir).tensors
+
+  def test_the_result_is_what_rpeft_reads
+    result = train
+
+    assert_equal @out, result["adapter_path"]
+    assert_equal 6, result["steps"], "3 batches of 4 in each of 2 epochs"
+    assert_equal 12, result["num_examples"]
+    assert_equal 0, result["skipped_examples"]
+    assert_kind_of Float, result["final_loss"]
+    assert_nil result["eval_loss"]
+    assert_equal %w[q_proj v_proj], result.dig("effective_config", "lora", "target_modules")
+    assert_equal "mps", result["device"]
+    assert_operator result["trainable_params"], :>, 0
+    assert_operator result["total_params"], :>, result["trainable_params"]
+  end
+
+  def test_the_adapter_is_written_as_peft_reads_it_and_merges
+    train
+    file = ::Torobi::AdapterFile.read(@out)
+
+    assert_equal 2, file.lora.rank
+    assert_in_delta(4.0, file.lora.alpha)
+    assert_equal %w[q_proj v_proj], file.lora.on.sort
+    assert_equal 8, file.tensors.size, "A and B for q and v in each of two layers"
+    assert_equal "Qwen/x", ::Torobi::AdapterFile.read(train_with_base_name).base
+    merged = File.join(@tmp, "merged")
+    RPEFT::Torobi::Merger.new.merge(base_dir: @base, adapter_dir: @out, output_dir: merged)
+
+    assert_path_exists File.join(merged, "model.safetensors")
+  end
+
+  def train_with_base_name
+    train(base_model: @base)
+    # the adapter records the name rpeft gave, which is what a later merge looks the base up by
+    File.write(File.join(@out, "adapter_config.json"),
+               JSON.generate(JSON.parse(File.read(File.join(@out, "adapter_config.json")))
+                                 .merge("base_model_name_or_path" => "Qwen/x")))
+    @out
+  end
+
+  def test_the_log_lines_are_the_trainers_with_the_rate_falling_to_zero
+    seen = []
+    result = train { |entry| seen << entry }
+
+    assert_equal([2, 4, 6], seen.map { |e| e["step"] })
+    assert_equal [6], seen.map { |e| e["total_steps"] }.uniq
+    assert_equal([2 / 3.0, 4 / 3.0, 2.0], seen.map { |e| e["epoch"] })
+    assert_equal(%w[epoch learning_rate loss step total_steps], seen.first.keys.sort)
+    rates = seen.map { |e| e["learning_rate"] }
+
+    assert_in_delta 2e-2 * (6 - 2) / 6, rates[0], 1e-12, "peak * (total - step) / total"
+    assert_in_delta 0.0, rates.last, 1e-12
+    assert_equal(seen.map { |e| e["loss"] }.map { |l| l.round(4) }, seen.map { |e| e["loss"] })
+    assert_equal seen.map { |e| e.except("total_steps") }, result["history"]
+  end
+
+  def test_the_loss_falls
+    seen = []
+    train(epochs: 8) { |entry| seen << entry["loss"] }
+
+    assert_operator seen.last, :<, seen.first
+  end
+
+  def test_an_evaluation_ends_each_epoch
+    File.write(File.join(@tmp, "eval.jsonl"), (1..5).map do |i|
+      JSON.generate("text" => "the quick fox #{i}")
+    end.join("\n"))
+    seen = []
+    result = train(eval_dataset_path: File.join(@tmp, "eval.jsonl"),
+                   eval_dataset_format: "text") do |entry|
+      seen << entry
+    end
+    evals = seen.select { |e| e.key?("eval_loss") }
+
+    assert_equal([3, 6], evals.map { |e| e["step"] })
+    assert_equal([1.0, 2.0], evals.map { |e| e["epoch"] })
+    assert_equal evals.last["eval_loss"], result["eval_loss"]
+    assert_equal 0, result["eval_skipped_examples"]
+  end
+
+  def test_what_the_block_raises_ends_the_run_and_no_adapter_is_saved
+    error = assert_raises(RuntimeError) { train { |_| raise "stop here" } }
+
+    assert_equal "stop here", error.message
+    refute_path_exists File.join(@out, "adapter_model.safetensors")
+  end
+
+  def test_parts_of_a_batch_give_the_gradient_of_the_batch
+    train
+    whole = adapter_tensors
+    FileUtils.rm_rf(@out)
+    train(part_tokens: 1)
+    parts = adapter_tensors
+
+    assert_equal whole.keys.sort, parts.keys.sort
+    worst = whole.keys.map do |name|
+      whole[name].to_a.zip(parts[name].to_a).map { |a, b| (a - b).abs }.max
+    end.max
+
+    assert_operator worst, :<, 1e-4, "an example at a time against all four: #{worst}"
+  end
+
+  def test_a_run_resumed_from_a_checkpoint_ends_where_a_continuous_one_does
+    train(save_strategy: "no")
+    continuous = adapter_tensors
+    FileUtils.rm_rf(@out)
+
+    stopped = assert_raises(RuntimeError) do
+      train(save_strategy: "epoch") { |entry| raise "interrupted" if entry["step"] == 4 }
+    end
+
+    assert_equal "interrupted", stopped.message
+    assert_equal 1, Dir.glob(File.join(@out, ".trainer", "checkpoint-*")).size, "after epoch one"
+    seen = []
+    result = train(save_strategy: "epoch", resume_from_checkpoint: true) do |entry|
+      seen << entry["step"]
+    end
+
+    assert_equal [4, 6], seen, "only the second epoch is trained"
+    assert_equal 6, result["steps"]
+    assert_equal [2, 4, 6], result["history"].map { |e| e["step"] }, "the first epoch's log is kept"
+    resumed = adapter_tensors
+    worst = continuous.keys.map do |n|
+      continuous[n].to_a.zip(resumed[n].to_a).map do |a, b|
+        (a - b).abs
+      end.max
+    end.max
+
+    assert_operator worst, :<, 1e-5,
+                    "the resumed adapter differs from the continuous one by #{worst}"
+    refute_path_exists File.join(@out, ".trainer"), "checkpoints go once the adapter is saved"
+  end
+
+  def test_resuming_with_no_checkpoint_starts_from_the_beginning
+    assert_equal 6, train(resume_from_checkpoint: true)["steps"]
+  end
+
+  def test_prompt_and_completion_data
+    path = File.join(@tmp, "completion.jsonl")
+    File.write(path, (1..8).map do |i|
+      JSON.generate("prompt" => "q#{i}:", "completion" => "a#{i}")
+    end.join("\n"))
+
+    result = train(dataset_path: path, dataset_format: "completion")
+
+    assert_equal 8, result["num_examples"]
+  end
+
+  def test_chat_data_on_a_model_that_stops_at_the_end_of_a_turn
+    path = File.join(@tmp, "chat.jsonl")
+    File.write(path, (1..8).map do |i|
+      JSON.generate("messages" => [{ "role" => "user", "content" => "q#{i}" },
+                                   { "role" => "assistant", "content" => "a#{i}" }])
+    end.join("\n"))
+
+    assert_equal 8, train(dataset_path: path, dataset_format: "messages")["num_examples"]
+  end
+
+  def test_chat_data_on_a_base_model_that_never_ends_a_turn_is_refused
+    File.write(File.join(@base, "generation_config.json"),
+               JSON.generate("eos_token_id" => TinyModel.vocab.size))
+    path = File.join(@tmp, "chat.jsonl")
+    File.write(path, JSON.generate("messages" => [{ "role" => "user", "content" => "q" },
+                                                  { "role" => "assistant", "content" => "a" }]))
+    error = assert_raises(RPEFT::ConfigurationError) { train(dataset_path: path, dataset_format: "messages") }
+
+    assert_match(/does not stop at the end of a turn/, error.message)
+    assert_match(/instruct model/, error.message)
+  end
+
+  def test_what_torobi_cannot_train_is_refused_with_the_reason
+    assert_match(/cuda/, assert_raises(RPEFT::ConfigurationError) { train(device: "cuda") }.message)
+    assert_match(/cpu/, assert_raises(RPEFT::ConfigurationError) { train(device: "cpu") }.message)
+
+    llama = JSON.parse(File.read(File.join(@base, "config.json"))).merge("model_type" => "llama")
+    File.write(File.join(@base, "config.json"), JSON.generate(llama))
+
+    assert_match(/Qwen2/, assert_raises(RPEFT::ConfigurationError) { train }.message)
+  end
+
+  def test_a_dataset_problem_is_a_dataset_error
+    File.write(@data, "{not json")
+
+    assert_raises(RPEFT::DatasetError) { train }
+  end
+
+  def test_through_rpeft_s_own_api
+    previous = RPEFT.instance_variable_get(:@backend)
+    RPEFT.backend = RPEFT::Backend::Torobi.new
+    progress = []
+    adapter = RPEFT::LoRA.train(model: @base, dataset: @data, rank: 2, alpha: 4, epochs: 2, batch_size: 4,
+                                learning_rate: 2e-2, output_dir: File.join(@tmp, "public")) do |p|
+      progress << p
+    end
+
+    assert_kind_of RPEFT::LoRA::Adapter, adapter
+    assert_equal [5], progress.map(&:step), "rpeft logs every 5 steps"
+    assert_equal 6, progress.first.total_steps
+    assert_kind_of Float, adapter.metadata.dig("training", "train_loss")
+    assert_equal 2, adapter.rank
+    assert_in_delta(0.05, adapter.dropout)
+  ensure
+    RPEFT.backend = previous
+  end
+end

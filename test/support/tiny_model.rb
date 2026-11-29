@@ -70,12 +70,18 @@ module TinyModel
   def write_model(dir, tensors: base_tensors)
     FileUtils.mkdir_p(dir)
     File.write(File.join(dir, "config.json"), JSON.generate(config))
+    # (what an instruct model lists: the end of a turn and the end of text)
     File.write(File.join(dir, "generation_config.json"),
-               JSON.generate("eos_token_id" => vocab.size))
+               JSON.generate("eos_token_id" => [vocab.size + 2, vocab.size]))
     write_tokenizer(dir)
     write_safetensors(File.join(dir, "model.safetensors"), tensors)
     dir
   end
+
+  # ChatML, as Qwen2 writes it, less its default system turn.
+  CHAT_TEMPLATE = "{% for message in messages %}{{ '<|im_start|>' + message['role'] + '\\n' + " \
+                  "message['content'] + '<|im_end|>' + '\\n' }}{% endfor %}" \
+                  "{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}"
 
   QWEN2_SPLIT = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?" \
                 "[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
@@ -95,7 +101,7 @@ module TinyModel
       "added_tokens" => added
     }
     config = { "eos_token" => "<|endoftext|>", "pad_token" => "<|endoftext|>",
-               "chat_template" => "{{ messages }}" }
+               "chat_template" => CHAT_TEMPLATE }
     File.write(File.join(dir, "tokenizer.json"), JSON.generate(tokenizer))
     File.write(File.join(dir, "tokenizer_config.json"), JSON.generate(config))
   end
