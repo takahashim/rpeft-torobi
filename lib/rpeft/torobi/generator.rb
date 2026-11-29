@@ -52,10 +52,18 @@ module RPEFT
                 "cuda is not a device opokay runs on (Metal on a Mac, Vulkan elsewhere, or cpu)"
         end
 
-        dir = model_dir(config)
         request = request_for(config)
-        worker = worker_for(dir, cpu: device == "cpu", need: need_tokens(dir, config, request))
-        result = worker.generate(**request)
+        result =
+          begin
+            generate_on(target_for(config), config, request)
+          rescue Opokay::Error
+            raise unless config["adapter_path"] && !@merge_instead
+
+            # An opokay that does not take `--lora` (or does not take this adapter): the model with
+            # the adapter merged in is the same model. Said once, and kept for what follows.
+            @merge_instead = true
+            generate_on(target_for(config), config, request)
+          end
 
         { "completion" => result.text.to_s, "model" => config["model"], "device" => device,
           "new_tokens" => result.output_tokens }
@@ -63,13 +71,25 @@ module RPEFT
         raise GenerationError, e.message
       end
 
-      # The directory the worker opens: the model, or, with an adapter on it, the model with the
-      # adapter merged in, which is made once and kept while the process lives.
-      def model_dir(config)
-        base = @models.resolve(config.fetch("model"))
-        adapter = config["adapter_path"]
-        return base unless adapter
+      # What a worker is opened on: a model directory, and an adapter to apply to it as it loads.
+      Target = Data.define(:dir, :cpu, :lora)
 
+      # The model, with the adapter applied by opokay as it loads (no merged copy is written), or,
+      # when opokay cannot do that, the model with the adapter merged in, which is made once and
+      # kept while the process lives.
+      def target_for(config)
+        base = @models.resolve(config.fetch("model"))
+        cpu = config.fetch("device", "cpu") == "cpu"
+        adapter = config["adapter_path"]
+        return Target.new(base, cpu, nil) unless adapter
+
+        adapter_stamp(adapter)
+        return Target.new(base, cpu, File.expand_path(adapter)) unless @merge_instead
+
+        Target.new(merged(base, adapter), cpu, nil)
+      end
+
+      def merged(base, adapter)
         key = [base, *adapter_stamp(adapter)].join("\0")
         @merged[key] ||= begin
           out = Dir.mktmpdir("rpeft-torobi-merged-")
@@ -79,6 +99,11 @@ module RPEFT
           FileUtils.rm_rf(out) if out
           raise
         end
+      end
+
+      def generate_on(target, config, request)
+        worker = worker_for(target, need: need_tokens(target, config, request))
+        worker.generate(**request)
       end
 
       def adapter_stamp(adapter)
@@ -110,8 +135,8 @@ module RPEFT
       end
 
       # The prompt's length and what it may grow by, counted by the model's own tokenizer.
-      def need_tokens(dir, config, request)
-        counter = counting_worker(dir, config)
+      def need_tokens(target, _config, request)
+        counter = open_worker(target)[:worker]
         used =
           if request[:messages]
             counter.render(request[:messages])["tokens"]
@@ -123,27 +148,21 @@ module RPEFT
 
       # A worker not yet loaded answers `count` and `render` from the tokenizer alone, so the
       # length is known before the model is read. Kept for the model's `load` that follows.
-      def counting_worker(dir, config)
-        entry = @workers[[dir, config.fetch("device", "cpu") == "cpu"]]
-        if entry
-          entry[:worker]
-        else
-          open_worker(dir,
-                      cpu: config.fetch("device", "cpu") == "cpu")[:worker]
+      def open_worker(target)
+        @workers[target] ||= begin
+          args = []
+          args << "--cpu" if target.cpu
+          args.push("--lora", target.lora) if target.lora
+          { worker: @worker.open(target.dir, *args, log: nil), kv: nil }
         end
       end
 
-      def open_worker(dir, cpu:)
-        key = [dir, cpu]
-        @workers[key] ||= { worker: @worker.open(dir, *(cpu ? ["--cpu"] : []), log: nil), kv: nil }
-      end
-
-      def worker_for(dir, cpu:, need:)
-        entry = open_worker(dir, cpu:)
+      def worker_for(target, need:)
+        entry = open_worker(target)
         if entry[:kv] && entry[:kv] < need
           entry[:worker].close
-          @workers.delete([dir, cpu])
-          entry = open_worker(dir, cpu:)
+          @workers.delete(target)
+          entry = open_worker(target)
         end
         unless entry[:kv]
           kv = [MIN_KV, 2**Math.log2(need).ceil].max

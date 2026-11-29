@@ -35,7 +35,7 @@ Requiring `rpeft/torobi` changes nothing by itself; rpeft keeps its Python backe
 | --- | --- |
 | `Adapter#merge` | works. An adapter from rpeft, or PEFT's own in its plain LoRA form |
 | `Model#generate`, `#chat` | works (opokay) |
-| `Adapter#generate` | works, by merging the adapter into a temporary copy of its base once, and generating from that |
+| `Adapter#generate` | works: opokay applies the adapter as it loads the model (`--lora`), so no merged copy is written. With an opokay that lacks `--lora`, the adapter is merged into a temporary copy once instead |
 | models from the Hub | works, into the cache Python's `huggingface_hub` keeps (safetensors only) |
 | `RPEFT.check`, `rpeft doctor` | works |
 | `RPEFT::LoRA.train` | works, for `text`, instruction and `messages` data (see below) |

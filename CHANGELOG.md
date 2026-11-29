@@ -24,4 +24,6 @@ First step: rpeft's backend on torobi and opokay.
 - A base model trained on `messages` has the row of the end-of-turn token trained too (PEFT's
   `trainable_token_indices`), and the merged model's generation config lists it. This replaces the refusal
   `train_lora` had for that case. Needs a torobi with `LoRA.new(tokens:)`.
+- `Adapter#generate` has opokay apply the adapter as the model loads (`opokay --lora`) instead of writing
+  a merged copy; it falls back to the merge for an opokay without it.
 

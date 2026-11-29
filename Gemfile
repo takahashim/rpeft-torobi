@@ -9,7 +9,7 @@ gemspec
 # - torobi: Session#import_adapter! and the files a merged decoder carries, which are on
 #   branches not merged yet (../torobi-dev is those, merged, for this to run against)
 # - opokay: Opokay::Worker and `opokay convert`
-gem "opokay", path: "../opokay/ruby"
+gem "opokay", path: "../opokay-dev/ruby"
 gem "rpeft", path: "../rpeft"
 gem "torobi", path: "../torobi-dev"
 

@@ -81,35 +81,58 @@ class GeneratorTest < Minitest::Test
     assert_equal [{ kv_tokens: 8192, slots: 1 }], FakeWorker.opened.last.loads
   end
 
-  def test_an_adapter_is_merged_into_its_base_once_and_what_is_made_is_used
+  def adapter_dir
     adapter = File.join(@tmp, "adapter")
     FileUtils.mkdir_p(adapter)
-    %w[adapter_config.json adapter_model.safetensors].each do |n|
-      File.write(File.join(adapter, n), "x")
-    end
-
-    2.times { @generator.generate(request(adapter_path: adapter)) }
-
-    assert_equal 1, @merger.merged.size, "the same adapter on the same base is merged once"
-    merged = @merger.merged.first
-
-    assert_equal "/models/org/base", merged[:base_dir]
-    assert_equal merged[:output_dir], FakeWorker.opened.first.dir
+    %w[adapter_config.json adapter_model.safetensors].each { |n| File.write(File.join(adapter, n), "x") }
+    adapter
   end
 
-  def test_what_was_merged_is_removed_when_the_generator_closes
-    adapter = File.join(@tmp, "adapter")
-    FileUtils.mkdir_p(adapter)
-    %w[adapter_config.json adapter_model.safetensors].each do |n|
-      File.write(File.join(adapter, n), "x")
+  # opokay applies the adapter as it loads the model: nothing is merged, and the model's own
+  # directory is what is opened.
+  def test_an_adapter_is_given_to_opokay_and_nothing_is_merged
+    adapter = adapter_dir
+    2.times { @generator.generate(request(adapter_path: adapter)) }
+
+    assert_empty @merger.merged
+    assert_equal 1, FakeWorker.opened.size, "one worker serves both"
+    worker = FakeWorker.opened.first
+
+    assert_equal "/models/org/base", worker.dir
+    assert_equal ["--lora", adapter], worker.args
+  end
+
+  def test_the_same_model_with_and_without_its_adapter_are_two_workers
+    @generator.generate(request)
+    @generator.generate(request(adapter_path: adapter_dir))
+
+    assert_equal [[], ["--lora", File.join(@tmp, "adapter")]], FakeWorker.opened.map(&:args)
+  end
+
+  # An opokay that does not take --lora: the model with the adapter merged in is the same model.
+  def test_without_lora_in_opokay_the_adapter_is_merged_once_and_what_is_made_is_used
+    no_lora = Class.new(FakeWorker) do
+      def self.open(dir, *args, **)
+        raise Opokay::Error, "unexpected argument '--lora'" if args.include?("--lora")
+
+        super
+      end
     end
-    @generator.generate(request(adapter_path: adapter))
-    dir = @merger.merged.first[:output_dir]
+    no_lora.reset!
+    generator = RPEFT::Torobi::Generator.new(worker: no_lora, merger: @merger, models: @models)
+    adapter = adapter_dir
+    2.times { generator.generate(request(adapter_path: adapter)) }
+    merged = @merger.merged.first
 
-    assert_path_exists dir
-    @generator.close
+    assert_equal 1, @merger.merged.size, "the same adapter on the same base is merged once"
+    assert_equal "/models/org/base", merged[:base_dir]
+    assert_equal merged[:output_dir], no_lora.opened.last.dir
+    assert_path_exists merged[:output_dir]
+    generator.close
 
-    refute_path_exists dir
+    refute_path_exists merged[:output_dir], "what was merged goes when the generator closes"
+  ensure
+    generator&.close
   end
 
   def test_an_opokay_failure_is_a_generation_error

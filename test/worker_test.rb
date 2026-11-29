@@ -49,16 +49,20 @@ class WorkerTest < Minitest::Test
     assert_kind_of String, @generator.generate(chat)["completion"]
   end
 
-  # The merged model is generated from too: what an adapter on its base does without a merge.
-  def test_an_adapter_is_generated_with
+  # What an adapter on its base does is what the merged model does: opokay applies the adapter as
+  # the model loads, and the model with it merged in (torobi's merge) is the same weights.
+  def test_an_adapter_applied_as_the_model_loads_is_the_merged_model
     skip "torobi's extension is not compiled" unless defined?(::Torobi::Session)
     adapter = TinyModel.write_adapter(File.join(@tmp, "adapter"))
-    request = { "model" => @model, "prompt" => "hello", "max_new_tokens" => 6, "device" => "cpu" }
+    request = { "model" => @model, "prompt" => "hello", "max_new_tokens" => 8, "device" => "cpu" }
+    merged = File.join(@tmp, "merged")
+    RPEFT::Torobi::Merger.new.merge(base_dir: @model, adapter_dir: adapter, output_dir: merged)
 
     plain = @generator.generate(request)["completion"]
-    adapted = @generator.generate(request.merge("adapter_path" => adapter))["completion"]
+    applied = @generator.generate(request.merge("adapter_path" => adapter))["completion"]
+    folded = @generator.generate(request.merge("model" => merged))["completion"]
 
-    assert_kind_of String, adapted
-    refute_equal plain, adapted, "random weights of this size change what is said"
+    assert_equal folded, applied
+    refute_equal plain, applied, "random weights of this size change what is said"
   end
 end
