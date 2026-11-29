@@ -91,7 +91,8 @@ module TinyModel
       { "id" => vocab.size + i, "content" => content, "special" => true }
     end
     pre_tokenizers = [
-      { "type" => "Split", "pattern" => { "Regex" => QWEN2_SPLIT } },
+      { "type" => "Split", "pattern" => { "Regex" => QWEN2_SPLIT },
+        "behavior" => "Isolated", "invert" => false },
       { "type" => "ByteLevel", "add_prefix_space" => false }
     ]
     tokenizer = {

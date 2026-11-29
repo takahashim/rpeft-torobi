@@ -78,13 +78,10 @@ something they are not). The design, and what is and is not decided, is
 ## Requirements
 
 - Apple Silicon Mac, Ruby 3.3 or newer
-- the `torobi` and `opokay` gems, and the `opokay` binary (`OPOKAY_BIN`, or on `PATH`)
+- the `torobi` and `opokay` gems. opokay's gem for Apple Silicon carries the `opokay` binary, so there is
+  nothing to build; `OPOKAY_BIN` points at another one
 - no Python. rpeft's own gemspec asks for the `pycall` gem, which installs with a C compiler and does not
   need Python; it is not loaded unless rpeft's Python backend is used
-
-Until what it needs is released, `Gemfile` takes rpeft, torobi and opokay from the checkouts beside it
-(`../torobi-dev` is torobi with `Session#import_adapter!` and the generation files a merged model carries,
-which are on branches not merged yet).
 
 ## Development
 

@@ -29,5 +29,16 @@ First step: rpeft's backend on torobi and opokay.
 - `merge_lora` writes the merged model in the base's own type (bf16/f16 from `torch_dtype`, else f32), as
   rpeft's Python backend does with `dtype="auto"`, and reports that type. Needs a torobi with
   `export_model!(dtype:)`.
+- rpeft (0.5), torobi (`>= 0.1.1`) and opokay (`>= 0.1.2`) come from RubyGems, no longer from GitHub. opokay's
+  gem for Apple Silicon carries the `opokay` binary, so it is no longer built from a checkout or put on
+  `PATH` (`OPOKAY_BIN` still points at another one), and torobi's carries its compiled extension.
+  opokay 0.1.1 splits Qwen2 text as its `tokenizer.json` says (0.1.0 used Qwen3.5's pattern, which keeps
+  combining marks with the letters, so Thai and Arabic with harakat trained on other tokens than
+  Transformers gives) and reads Qwen2 GGUF files.
+  opokay 0.1.2 gives a `prompt`'s continuation as generated, so `generate` with a prompt keeps the
+  space it starts with, as the Python backend's does (` To find`, not `To find`).
+  torobi 0.1.1 starts a LoRA A within 1 / sqrt(fan_in), as PEFT does (0.1.0 drew it 2.45 times as wide,
+  which trained much as a learning rate 2.45 times as high would: Qwen2.5-0.5B on rpeft's example ended
+  at a mean loss of 1.107 against the Python backend's 1.385; now 1.368).
 - Checkpoints hold only what trains (the adapter and its optimizer state, megabytes, not the model's size).
   Needs a torobi with `checkpoint!(light:)`.
