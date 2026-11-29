@@ -15,6 +15,7 @@ require_relative "torobi/dataset_encoder"
 require_relative "torobi/trainer"
 require_relative "torobi/fit"
 require_relative "torobi/diagnostics"
+require_relative "torobi/gguf"
 require_relative "torobi/compat"
 require_relative "backend/torobi"
 

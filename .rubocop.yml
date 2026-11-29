@@ -89,3 +89,7 @@ Style/FormatStringToken:
 # comes first.
 Style/Documentation:
   Enabled: false
+
+# `:q8_0` and `:q4_k_m` are the names rpeft's API gives the GGUF types.
+Naming/VariableNumber:
+  CheckSymbols: false

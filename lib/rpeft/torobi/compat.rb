@@ -23,16 +23,29 @@ module RPEFT
         end
       end
 
-      # `rpeft doctor` prints a Python line.
+      # `rpeft doctor` prints a Python line, and says a llama.cpp checkout is needed for GGUF.
       module Doctor
         private
 
         def render_python(python)
           python ? super : line("Python", "not used")
         end
+
+        # The converter is opokay's, not a llama.cpp checkout's.
+        def render_gguf(gguf)
+          return super unless RPEFT.backend.is_a?(RPEFT::Backend::Torobi)
+
+          bin = ::Opokay::Worker.bin
+          line "GGUF", File.executable?(bin) ? "OK opokay convert (#{bin})" : "NG no opokay at #{bin}"
+          quantizer = (gguf || {})["quantizer"]
+          line "Quantizer",
+               quantizer ? "OK #{quantizer}" : "no llama-quantize (optional, for q6_k, q5_k_m, and q4_k_m)"
+        end
       end
 
       def self.apply!
+        gguf = RPEFT::GGUF.singleton_class
+        gguf.prepend(RPEFT::Torobi::GGUF) unless gguf.ancestors.include?(RPEFT::Torobi::GGUF)
         RPEFT::Diagnosis.prepend(Diagnosis) unless RPEFT::Diagnosis.ancestors.include?(Diagnosis)
         return unless defined?(RPEFT::CLI::Doctor) && !RPEFT::CLI::Doctor.ancestors.include?(Doctor)
 

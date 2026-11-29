@@ -16,3 +16,8 @@ First step: rpeft's backend on torobi and opokay.
   cut as rpeft's `_data.py` cuts it (an example is tokenized whole, and the answer is what the text up to
   it does not account for), tokenizing and writing chat templates with opokay. Progress, evaluation each
   epoch, checkpoints and resuming, and the adapter written as PEFT reads it.
+- `Model#export_gguf` (and `rpeft export gguf`) with `opokay convert` in place of llama.cpp's Python
+  converter and metadata editor. rpeft's own checks and publishing stay; the K-quant types go through
+  `llama-quantize` as before. A stand-in for a change to rpeft, applied only by `use!` and only while this
+  is the backend in use.
+- `rpeft doctor` names opokay as the GGUF converter.

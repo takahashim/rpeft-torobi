@@ -20,8 +20,10 @@ model.generate("The capital of France is")
 Or the command line, which is rpeft's with this backend:
 
 ```console
+$ rpeft-torobi lora train --model Qwen/Qwen2.5-0.5B --dataset ruby_answers.jsonl --output ruby-lora
 $ rpeft-torobi lora merge --adapter ruby-lora --output ruby-model
 $ rpeft-torobi generate --model ruby-model --prompt "The capital of France is"
+$ rpeft-torobi export gguf --model ruby-model --output ruby-model.gguf
 ```
 
 Requiring `rpeft/torobi` changes nothing by itself; rpeft keeps its Python backend until
@@ -37,7 +39,7 @@ Requiring `rpeft/torobi` changes nothing by itself; rpeft keeps its Python backe
 | models from the Hub | works, into the cache Python's `huggingface_hub` keeps (safetensors only) |
 | `RPEFT.check`, `rpeft doctor` | works |
 | `RPEFT::LoRA.train` | works, for `text`, instruction and `messages` data (see below) |
-| `Model#export_gguf` | **not yet** through this: rpeft still calls llama.cpp's Python converter. `opokay convert` is the replacement |
+| `Model#export_gguf` | works: `opokay convert` writes the file (f16, bf16, q8_0), with no llama.cpp checkout; the K-quant types still use `llama-quantize` (C++), if it is installed |
 
 Training follows the Hugging Face `Trainer` that rpeft's Python backend drives: AdamW (0.9, 0.999, no
 weight decay), a rate that falls in a line to zero, gradients clipped to a norm of 1, a log line every five
@@ -55,6 +57,12 @@ Trainer pads each to its longest. Two things are refused rather than done differ
   the end-of-turn token's embedding then, which torobi cannot yet; use an instruct model, or `text` or
   instruction data.
 - `device: :cpu` and `:cuda`: training is on the Apple GPU.
+
+The GGUF file is the one llama.cpp's own converter writes: every tensor of Qwen2.5-0.5B is the same bytes
+(f32, f16, bf16 and Q8_0), and the tokenizer and metadata are the same but for the model's name. This
+replaces `convert_hf_to_gguf.py` and `gguf_new_metadata.py` (`chat_template: false` is `--no-chat-template`)
+and nothing else of rpeft's export: its checks, and the file written beside its destination and linked into
+place, are rpeft's.
 
 What it covers is a short list for now: **Qwen2 and Qwen2.5 models** (the architecture torobi and opokay
 both read), **on Apple Silicon** (torobi on MLX, opokay on Metal), with an adapter that is a plain LoRA
