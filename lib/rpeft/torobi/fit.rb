@@ -136,8 +136,9 @@ module RPEFT
         @on_progress&.call(entry.merge("total_steps" => @total))
       end
 
-      # One checkpoint at a time: it holds every parameter, the base's too, so each is as large as
-      # the model, and only the last is what a resume reads.
+      # One checkpoint at a time, and only what trains in it (the adapter and its optimizer state, a
+      # few megabytes: the base is the one a resume opens the session with). Only the last is what a
+      # resume reads.
       def checkpoint
         return unless @config["save_strategy"] == "epoch"
 
@@ -145,7 +146,7 @@ module RPEFT
         dir = File.join(root, "checkpoint-#{@global_step}")
         at = { "epochs_done" => @epochs_done, "step" => @global_step, "loss_sum" => @loss_sum,
                "history" => @history, "eval_loss" => @eval_loss }
-        @session.checkpoint!(dir, at:)
+        @session.checkpoint!(dir, at:, light: true)
         Dir.glob(File.join(root, "checkpoint-*")).each do |other|
           FileUtils.rm_rf(other) unless other == dir
         end

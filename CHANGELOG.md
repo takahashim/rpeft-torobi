@@ -29,3 +29,5 @@ First step: rpeft's backend on torobi and opokay.
 - `merge_lora` writes the merged model in the base's own type (bf16/f16 from `torch_dtype`, else f32), as
   rpeft's Python backend does with `dtype="auto"`, and reports that type. Needs a torobi with
   `export_model!(dtype:)`.
+- Checkpoints hold only what trains (the adapter and its optimizer state, megabytes, not the model's size).
+  Needs a torobi with `checkpoint!(light:)`.
