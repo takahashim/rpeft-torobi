@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# rpeft's command line, on this backend.
+$LOAD_PATH.unshift("#{__dir__}/../lib")
+
+require "rpeft/torobi"
+
+RPEFT::Torobi.use!
+exit RPEFT::CLI.run(ARGV)
