@@ -48,6 +48,24 @@ class MergerTest < Minitest::Test
     end
   end
 
+  # A bf16 model is merged into a bf16 model, as rpeft's Python backend does (dtype="auto"): half
+  # the size, and each weight W + (alpha / r) B A rounded once, to bf16.
+  def test_a_bf16_base_is_merged_into_a_bf16_model
+    config = JSON.parse(File.read(File.join(@base, "config.json"))).merge("torch_dtype" => "bfloat16")
+    File.write(File.join(@base, "config.json"), JSON.generate(config))
+
+    assert_equal "bfloat16", merge
+    base = TinyModel.read_safetensors(File.join(@base, "model.safetensors"))
+    merged = TinyModel.read_safetensors(File.join(@out, "model.safetensors"))
+
+    assert_equal ["BF16"], merged.values.map { |t| t[:dtype] }.uniq
+    path = @adapter_tensors.keys.first.sub(/\.lora_[AB]\.weight\z/, "")
+    want = merged_weight(path, base)
+    worst = want.zip(merged.fetch("#{path}.weight")[:data]).map { |x, y| (x - y).abs / [x.abs, 1e-3].max }.max
+
+    assert_operator worst, :<, 2**-7, "within bf16's rounding of the sum: #{worst}"
+  end
+
   def test_what_the_adapter_does_not_touch_is_the_bases
     merge
     base = TinyModel.read_safetensors(File.join(@base, "model.safetensors"))

@@ -25,6 +25,7 @@ module RPEFT
 
       # Returns the dtype the merged weights were written in.
       def merge(base_dir:, adapter_dir:, output_dir:)
+        stored = stored_as(base_dir)
         file = ::Torobi::AdapterFile.read(adapter_dir)
         adapter = file.lora
         config = ::Torobi::Models::Llama.from_config_file(File.join(base_dir, "config.json"))
@@ -35,13 +36,25 @@ module RPEFT
         ::Torobi::Session.open(run, pretrained: { m: base_dir },
                                     fresh: adapter.fresh(run)) do |session|
           session.import_adapter!(adapter_dir, adapter:)
-          session.export_model!(output_dir, from: base_dir, merge: adapter, model: "m")
+          session.export_model!(output_dir, from: base_dir, merge: adapter, model: "m", dtype: stored.first)
         end
         stop_at_end_of_turn(base_dir, output_dir, adapter)
-        "float32"
+        stored.last
       end
 
       private
+
+      # What the merged weights are written as: the base's own type, as rpeft's Python backend
+      # does (`dtype="auto"`), so a bf16 model does not come out twice its size. The sum is
+      # computed in f32 and rounded once. [torobi's name, the name rpeft is told].
+      def stored_as(base_dir)
+        config = JSON.parse(File.read(File.join(base_dir, "config.json")))
+        case (config["torch_dtype"] || config["dtype"]).to_s
+        when "bfloat16" then [:bf16, "bfloat16"]
+        when "float16" then [:f16, "float16"]
+        else [:f32, "float32"]
+        end
+      end
 
       # A model whose end-of-turn row was trained now writes that token, so any tool that reads the
       # generation config stops there, as instruct models ship it (rpeft's Python backend does the

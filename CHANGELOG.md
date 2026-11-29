@@ -26,4 +26,6 @@ First step: rpeft's backend on torobi and opokay.
   `train_lora` had for that case. Needs a torobi with `LoRA.new(tokens:)`.
 - `Adapter#generate` has opokay apply the adapter as the model loads (`opokay --lora`) instead of writing
   a merged copy; it falls back to the merge for an opokay without it.
-
+- `merge_lora` writes the merged model in the base's own type (bf16/f16 from `torch_dtype`, else f32), as
+  rpeft's Python backend does with `dtype="auto"`, and reports that type. Needs a torobi with
+  `export_model!(dtype:)`.

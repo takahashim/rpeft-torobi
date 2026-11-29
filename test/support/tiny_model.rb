@@ -132,6 +132,7 @@ module TinyModel
     }.join)
   end
 
+  # F32, BF16 and F16, as floats.
   def read_safetensors(path)
     File.open(path, "rb") do |io|
       header = JSON.parse(io.read(io.read(8).unpack1("Q<")))
@@ -139,8 +140,24 @@ module TinyModel
       header.except("__metadata__").to_h do |name, e|
         a, b = e["data_offsets"]
         io.seek(base + a)
-        [name, { shape: e["shape"], dtype: e["dtype"], data: io.read(b - a).unpack("e*") }]
+        raw = io.read(b - a)
+        data =
+          case e["dtype"]
+          when "BF16" then raw.unpack("S<*").map { |bits| [bits << 16].pack("L<").unpack1("e") }
+          when "F16" then raw.unpack("e*") && raw.unpack("S<*").map { |bits| half(bits) }
+          else raw.unpack("e*")
+          end
+        [name, { shape: e["shape"], dtype: e["dtype"], data: }]
       end
     end
+  end
+
+  def half(bits)
+    sign = bits[15].zero? ? 1.0 : -1.0
+    exponent = (bits >> 10) & 0x1f
+    fraction = bits & 0x3ff
+    return sign * fraction * (2.0**-24) if exponent.zero?
+
+    sign * (1 + (fraction / 1024.0)) * (2.0**(exponent - 15))
   end
 end
