@@ -42,3 +42,6 @@ First step: rpeft's backend on torobi and opokay.
   at a mean loss of 1.107 against the Python backend's 1.385; now 1.368).
 - Checkpoints hold only what trains (the adapter and its optimizer state, megabytes, not the model's size).
   Needs a torobi with `checkpoint!(light:)`.
+- The `learning_rate` of a log line is the rate its step was made at, as the Trainer logs it, not the
+  next step's: the first line of a run with lr 2e-4 over 30 steps says 1.733e-4 (not 1.667e-4) and the
+  last 6.667e-6 (not 0).

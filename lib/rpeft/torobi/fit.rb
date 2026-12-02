@@ -111,10 +111,12 @@ module RPEFT
         @config["part_tokens"] || ENV["RPEFT_TOROBI_PART_TOKENS"]&.to_i || Trainer::PART_TOKENS
       end
 
+      # The rate is the one the step just taken was made at, as the Trainer reads it before its
+      # scheduler moves on (Transformers 4.56 and later): the last line's is not zero.
       def log
         entry = { "step" => @global_step, "epoch" => @global_step.to_f / @steps_per_epoch,
                   "loss" => (@window.sum / @window.size).round(4),
-                  "learning_rate" => @curve.at(@global_step) }
+                  "learning_rate" => @curve.at(@global_step - 1) }
         @window = []
         report(entry)
       end

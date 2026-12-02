@@ -72,7 +72,7 @@ class TrainerTest < Minitest::Test
     @out
   end
 
-  def test_the_log_lines_are_the_trainers_with_the_rate_falling_to_zero
+  def test_the_log_lines_are_the_trainers_with_the_rate_each_step_was_made_at
     seen = []
     result = train { |entry| seen << entry }
 
@@ -82,8 +82,9 @@ class TrainerTest < Minitest::Test
     assert_equal(%w[epoch learning_rate loss step total_steps], seen.first.keys.sort)
     rates = seen.map { |e| e["learning_rate"] }
 
-    assert_in_delta 2e-2 * (6 - 2) / 6, rates[0], 1e-12, "peak * (total - step) / total"
-    assert_in_delta 0.0, rates.last, 1e-12
+    # (step 2 was made at the rate after one step of the line to zero, step 6 at the last one)
+    assert_in_delta 2e-2 * (6 - 1) / 6, rates[0], 1e-12, "peak * (total - (step - 1)) / total"
+    assert_in_delta 2e-2 / 6, rates.last, 1e-12
     assert_equal(seen.map { |e| e["loss"] }.map { |l| l.round(4) }, seen.map { |e| e["loss"] })
     assert_equal seen.map { |e| e.except("total_steps") }, result["history"]
   end
