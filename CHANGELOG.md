@@ -42,6 +42,12 @@ First step: rpeft's backend on torobi and opokay.
   at a mean loss of 1.107 against the Python backend's 1.385; now 1.368).
 - Checkpoints hold only what trains (the adapter and its optimizer state, megabytes, not the model's size).
   Needs a torobi with `checkpoint!(light:)`.
+- `rake parity` (`script/parity.rb`) trains the same LoRA on rpeft's Python backend and here with the run's
+  chance taken out (PEFT's starting adapter, one order of the examples, no dropout), and fails where they
+  differ: the dataset's tokens and labels, each step's loss and learning rate, the trained adapter, and the
+  width of the adapter torobi draws. On Qwen2.5-0.5B and rpeft's example, 30 steps agree to the fourth
+  decimal of the loss; against torobi 0.1.0 and opokay 0.1.0 it fails on both of their differences. A run
+  can start from a given adapter for it (`initial_adapter`, which rpeft does not send).
 - The `learning_rate` of a log line is the rate its step was made at, as the Trainer logs it, not the
   next step's: the first line of a run with lr 2e-4 over 30 steps says 1.733e-4 (not 1.667e-4) and the
   last 6.667e-6 (not 0).

@@ -93,6 +93,21 @@ $ bundle exec rake          # rubocop and the tests
 The tests write small Qwen2 models for themselves. Those that need opokay's binary or torobi's compiled
 extension skip without them.
 
+`rake parity` trains the same LoRA on rpeft's Python backend and here, with what is random in a run made
+the same in both (the adapter starts where PEFT drew it, the examples come in one order, no dropout), and
+fails where the two differ: the dataset's tokens and labels, each step's loss and learning rate, and the
+trained adapter. It also checks that the adapter torobi draws itself is as wide as PEFT's. It needs a
+Python with rpeft's packages and Qwen2.5-0.5B (from the Hugging Face cache, or fetched):
+
+```console
+$ uv venv && uv pip install torch transformers peft datasets accelerate
+$ PARITY_DATASET=path/to/rpeft/examples/ruby_answers.jsonl bundle exec rake parity
+$ PARITY_ARGS="--epochs 3 --format messages" bundle exec rake parity   # script/parity.rb --help
+```
+
+Run it after moving torobi or opokay to another version: each difference it has found so far was in one
+of them (the width of torobi's LoRA start, opokay's split of Qwen2 text).
+
 ## License
 
 MIT.

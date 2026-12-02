@@ -33,6 +33,27 @@ class TrainerTest < Minitest::Test
 
   def adapter_tensors(dir = @out) = ::Torobi::AdapterFile.read(dir).tensors
 
+  # `initial_adapter` (script/parity's, not rpeft's): the run starts from that adapter, not from
+  # the one torobi draws. At a rate of 1e-12 an Adam step moves an entry by about that.
+  def test_a_run_starts_from_the_initial_adapter_it_is_given
+    start = TinyModel.write_adapter(File.join(@tmp, "start"), rank: 2)
+    train(initial_adapter: start, learning_rate: 1e-12, epochs: 1)
+    given = adapter_tensors(start)
+    trained = adapter_tensors
+
+    assert_equal given.keys.sort, trained.keys.sort
+    given.each do |name, tensor|
+      tensor.to_a.flatten.zip(trained.fetch(name).to_a.flatten).each do |want, got|
+        assert_in_delta want, got, 1e-9, name
+      end
+    end
+    drawn = File.join(@tmp, "drawn")
+    train(output_dir: drawn, learning_rate: 1e-12, epochs: 1)
+
+    refute_equal given.values.first.to_a, adapter_tensors(drawn)[given.keys.first].to_a,
+                 "without it, torobi draws A"
+  end
+
   def test_the_result_is_what_rpeft_reads
     result = train
 

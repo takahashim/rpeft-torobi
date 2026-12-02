@@ -45,6 +45,11 @@ module RPEFT
         end
       end
 
+      # The order of `size` examples in an epoch: the run's seed and the epoch, so that a run that
+      # is resumed shuffles the epochs it has still to do as a continuous one would (and so that
+      # script/parity can give the Python backend the same order).
+      def self.order(size, seed:, epoch:) = (0...size).to_a.shuffle(random: Random.new(seed + epoch))
+
       # The checkpoint a run in `output_dir` stopped after, if there is one: the latest.
       def self.latest_checkpoint(output_dir)
         Dir.glob(File.join(output_dir, Trainer::TRAINER_DIR, "checkpoint-*"))
@@ -78,11 +83,7 @@ module RPEFT
 
       private
 
-      # The order of the examples in an epoch: the run's seed and the epoch, so that a run
-      # that is resumed shuffles the epochs it has still to do as a continuous one would.
-      def shuffled(epoch)
-        (0...@train.size).to_a.shuffle(random: Random.new(@config.fetch("seed", 42) + epoch))
-      end
+      def shuffled(epoch) = self.class.order(@train.size, seed: @config.fetch("seed", 42), epoch:)
 
       def step(examples)
         denominator = [@batcher.positions(examples), 1].max

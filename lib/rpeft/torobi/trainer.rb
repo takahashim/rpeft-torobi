@@ -49,6 +49,14 @@ module RPEFT
 
       private
 
+      # The adapter a run starts from: `initial_adapter` in the config (which rpeft does not send,
+      # as with `part_tokens`), a PEFT adapter of this run's shape, else the one torobi draws. With
+      # the start PEFT drew, a run is the Python backend's step for step (script/parity).
+      def start_from(session, adapter)
+        initial = @config["initial_adapter"]
+        session.import_adapter!(initial, adapter:) if initial
+      end
+
       def check_device
         case @config["device"]
         when "cuda"
@@ -128,6 +136,7 @@ module RPEFT
         ::Torobi::Session.open(run_config, pretrained: { m: base }, fresh: adapter.fresh(run_config),
                                            optimizer: optimizer_for(@config.fetch("output_dir")),
                                            seed: @config.fetch("seed", 42)) do |session|
+          start_from(session, adapter)
           loop_state = Fit.new(@config, session, batcher, train_data.examples, eval_data&.examples,
                                output_dir, on_progress)
           loop_state.resume if @config["resume_from_checkpoint"]
