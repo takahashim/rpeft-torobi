@@ -25,3 +25,13 @@ module TempDirs
 end
 
 Minitest::Test.include(TempDirs)
+
+# On CI a skip is a failure: the tests skip without opokay's binary or torobi's extension, and both
+# should come with the gems there, so a skip means they did not, and a run that tested less reads as
+# a pass.
+if ENV["RPEFT_TOROBI_NO_SKIP"]
+  module NoSkip
+    def skip(message = nil, _location = nil) = flunk("skipped: #{message}")
+  end
+  Minitest::Test.prepend(NoSkip)
+end

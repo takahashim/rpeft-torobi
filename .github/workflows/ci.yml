@@ -1,0 +1,43 @@
+name: ci
+
+# What `rake` does on a machine that is not the author's: rubocop and the tests, with the torobi and
+# opokay gems as RubyGems serves them for Apple silicon (torobi's compiled extension, opokay's binary).
+# Not `rake parity`, which needs Python with rpeft's packages and a real model.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Apple silicon runners are scarce, and what matters is whether the tip is green.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Apple silicon: torobi trains on MLX (Metal) and opokay generates on Metal, and their gems carry
+    # compiled code for arm64-darwin only.
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The floor the gemspec claims to what torobi's gem is built for.
+        ruby: ["3.3", "3.4", "4.0"]
+    env:
+      # A test skips without torobi's extension or opokay's binary; here both come with the gems, so a
+      # skip is a failure (test/test_helper.rb).
+      RPEFT_TOROBI_NO_SKIP: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+
+      - run: bundle exec rake
