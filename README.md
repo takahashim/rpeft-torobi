@@ -45,7 +45,8 @@ Training follows the Hugging Face `Trainer` that rpeft's Python backend drives: 
 weight decay), a rate that falls in a line to zero, gradients clipped to a norm of 1, a log line every five
 steps with the loss averaged over them, an evaluation at the end of each epoch, `checkpoints:` and `resume:`.
 On an M2, Qwen2.5-0.5B on rpeft's `ruby_answers.jsonl` with rpeft's defaults (rank 8, 3 epochs, batch 4,
-`max_length` 512) takes 24 seconds and a peak of 3.7 GiB, and the loss goes from 1.9 to 0.7. A batch that
+`max_length` 512) takes 17 to 28 seconds (from one run to the next, with what else the Mac holds in memory)
+and a peak of 3.7 GiB, and the loss goes from 1.9 to 0.7. A batch that
 does not fit is trained in parts whose gradients add up to the batch's
 (`RPEFT_TOROBI_PART_TOKENS`, 2048 tokens by default).
 
@@ -55,9 +56,12 @@ template's end-of-turn token trained with the adapter, as rpeft's Python backend
 the reply to a question runs on to the limit (`# => 1 onDataChange` over and over), and with the row it is
 `[1, 2, 3, 4].min` and `# => 1`, then stops. The merged model lists the token among those generation stops at.
 
-It is not the same run as Python's, and cannot be: the random numbers (the order of the examples, the
-adapter's start, the dropout masks) are MLX's, and every batch is padded to one length for the run, where the
-Trainer pads each to its longest. Two things are refused rather than done differently:
+It is not the same run as Python's: the random numbers (the order of the examples, the adapter's start, the
+dropout masks) are drawn here, from other generators. The arithmetic is the same. With those numbers made the
+same (PEFT's start, one order, no dropout), the two runs have the same loss at each step to the fourth decimal
+and adapters that differ by less than 1e-3 of what training changed (`rake parity`, below). Every batch is padded
+to one length for the run, where the Trainer pads each to its longest; the padding is left out of the loss, so
+it changes the speed and not the result. Two things are refused rather than done differently:
 
 - `target_modules` that name the embeddings or the output layer, when the end-of-turn token's row is also to
   be trained (below): rpeft's Python backend leaves the row to LoRA there, which torobi cannot.
