@@ -79,6 +79,49 @@ both read), **on Apple Silicon** (torobi on MLX, opokay on Metal), with an adapt
 something they are not). The design, and what is and is not decided, is
 [docs/rpeft-torobi.md in torobi](https://github.com/takahashim/torobi/blob/main/docs/rpeft-torobi.md).
 
+## Architecture
+
+rpeft's Ruby side stays as it is; what changes is the backend behind it. Where rpeft's goes through PyCall
+to Python, this one calls torobi in the same Ruby process and opokay in a process of its own:
+
+```mermaid
+flowchart LR
+  subgraph rubyside [Ruby]
+    ruby[Ruby application] --> rpeft[RPEFT] --> backend[rpeft-torobi backend]
+    cli[rpeft-torobi CLI] --> rpeft
+    backend -- "train, merge" --> torobi[torobi]
+    backend -- "tokenize, chat template, generate, GGUF" --> opokaygem[opokay gem]
+    subgraph ext [torobi's extension]
+      engine[torobi engine] --> mlx[MLX]
+    end
+    torobi --> engine
+  end
+  subgraph opokayside [opokay process]
+    opokay[opokay]
+  end
+  subgraph devices [Device]
+    device[Apple GPU / Metal]
+  end
+  opokaygem --> opokay
+  mlx --> device
+  opokay --> device
+```
+
+The rpeft-torobi CLI and backend ship in this gem; torobi's engine and MLX come compiled in torobi's gem,
+and the `opokay` binary in opokay's. As in rpeft's diagram, arrows show what each part uses at run time.
+
+What the Python libraries did is done here by:
+
+| In rpeft's Python backend | Here |
+| --- | --- |
+| PEFT (LoRA on the model, adapter files) | torobi (`Torobi::LoRA`, `AdapterFile`), the files as PEFT writes them |
+| Transformers (the model, training, merging) | torobi; the Trainer's loop and schedule are rpeft-torobi's (`Trainer`, `Fit`) |
+| Transformers (tokenizer, chat template, generation) | opokay (a worker process, JSON over a pipe) |
+| Datasets | rpeft-torobi (`DatasetEncoder`, cutting examples as rpeft's `_data.py` does) |
+| Accelerate, PyTorch | MLX for training, opokay's own kernels for generation; Apple GPU only |
+| huggingface_hub | rpeft-torobi (`Hub`), into the same cache |
+| llama.cpp's `convert_hf_to_gguf.py` | `opokay convert` (`llama-quantize` still, for the K-quant types) |
+
 ## Requirements
 
 - Apple Silicon Mac, Ruby 3.3 or newer
