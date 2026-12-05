@@ -25,7 +25,7 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency "opokay", "~> 0.1", ">= 0.1.2" # carries the opokay binary on arm64-darwin
   spec.add_dependency "rpeft", ">= 0.5"
-  spec.add_dependency "torobi", "~> 0.1", ">= 0.1.1"
+  spec.add_dependency "torobi", "~> 0.1", ">= 0.1.2"
 
   spec.add_development_dependency "minitest", "~> 5.0"
   spec.add_development_dependency "rake", "~> 13.0"
