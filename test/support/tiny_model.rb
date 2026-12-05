@@ -118,38 +118,23 @@ module TinyModel
     dir
   end
 
+  # The format itself is torobi's (`Torobi::ModelFiles`, torobi 0.1.2 and later); what is a
+  # test's own is only that its tensors are F32 floats in arrays.
   def write_safetensors(path, tensors)
-    offset = 0
-    header = tensors.to_h do |name, t|
-      bytes = t[:data].size * 4
-      entry = { "dtype" => "F32", "shape" => t[:shape], "data_offsets" => [offset, offset + bytes] }
-      offset += bytes
-      [name, entry]
-    end
-    json = JSON.generate(header)
-    json += " " * ((8 - (json.bytesize % 8)) % 8)
-    File.binwrite(path, [json.bytesize].pack("Q<") + json + tensors.values.map { |t|
-      t[:data].pack("e*")
-    }.join)
+    entries = tensors.to_h { |name, t| [name, ["F32", t[:shape], t[:data].pack("e*")]] }
+    Torobi::ModelFiles::Safetensors.write(path, entries)
   end
 
   # F32, BF16 and F16, as floats.
   def read_safetensors(path)
-    File.open(path, "rb") do |io|
-      header = JSON.parse(io.read(io.read(8).unpack1("Q<")))
-      base = io.pos
-      header.except("__metadata__").to_h do |name, e|
-        a, b = e["data_offsets"]
-        io.seek(base + a)
-        raw = io.read(b - a)
-        data =
-          case e["dtype"]
-          when "BF16" then raw.unpack("S<*").map { |bits| [bits << 16].pack("L<").unpack1("e") }
-          when "F16" then raw.unpack("e*") && raw.unpack("S<*").map { |bits| half(bits) }
-          else raw.unpack("e*")
-          end
-        [name, { shape: e["shape"], dtype: e["dtype"], data: }]
-      end
+    Torobi::ModelFiles::Safetensors.read(path).to_h do |name, (dtype, shape, raw)|
+      data =
+        case dtype
+        when "BF16" then raw.unpack("S<*").map { |bits| [bits << 16].pack("L<").unpack1("e") }
+        when "F16" then raw.unpack("S<*").map { |bits| half(bits) }
+        else raw.unpack("e*")
+        end
+      [name, { shape:, dtype:, data: }]
     end
   end
 

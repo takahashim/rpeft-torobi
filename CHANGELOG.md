@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- torobi 0.1.2 is the minimum now: the tests' safetensors files go through
+  `Torobi::ModelFiles::Safetensors`, which 0.1.2 is the first release to hold, rather than a
+  header written and read again in the test support.
+
 First step: rpeft's backend on torobi and opokay.
 
 - `RPEFT::Torobi.use!` makes it rpeft's backend; `rpeft-torobi` is rpeft's command line on it.
