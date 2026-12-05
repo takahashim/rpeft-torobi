@@ -53,6 +53,15 @@ class GGUFTest < Minitest::Test
     assert_equal "GGUF", File.binread(@out, 4)
   end
 
+  def test_a_llama_model_is_converted_by_the_same_call
+    record_runs
+    model = TinyModel.write_llama_model(File.join(@tmp, "llama"))
+    RPEFT::Model.new(path: model).export_gguf(@out, quantize: :q8_0)
+
+    assert_equal [Opokay::Worker.bin, "convert", model, "-o"], @calls.first[:argv].first(4)
+    assert_path_exists @out
+  end
+
   def test_a_model_fine_tuned_on_plain_text_is_exported_without_its_chat_template
     record_runs
     RPEFT::Model.new(path: @model).export_gguf(@out, chat_template: false)

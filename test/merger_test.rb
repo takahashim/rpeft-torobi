@@ -48,6 +48,26 @@ class MergerTest < Minitest::Test
     end
   end
 
+  # A Llama base: no bias tensors to carry, and the embeddings tied, so the merged model
+  # has neither a bias nor an output weight the base did not.
+  def test_a_llama_model_merges
+    @base = TinyModel.write_llama_model(File.join(@tmp, "llama"))
+    @adapter_tensors = TinyModel.llama_adapter_tensors
+    @adapter = TinyModel.write_adapter(File.join(@tmp, "llama-adapter"), tensors: @adapter_tensors)
+    @out = File.join(@tmp, "llama-merged")
+
+    assert_equal "float32", merge
+    base = TinyModel.read_safetensors(File.join(@base, "model.safetensors"))
+    merged = TinyModel.read_safetensors(File.join(@out, "model.safetensors"))
+
+    assert_equal base.keys.sort, merged.keys.sort
+    path = "model.layers.0.self_attn.q_proj"
+    want = merged_weight(path, base)
+    worst = want.zip(merged.fetch("#{path}.weight")[:data]).map { |x, y| (x - y).abs }.max
+
+    assert_operator worst, :<, 1e-6, "#{path} differs from W + scale * B * A by #{worst}"
+  end
+
   # A bf16 model is merged into a bf16 model, as rpeft's Python backend does (dtype="auto"): half
   # the size, and each weight W + (alpha / r) B A rounded once, to bf16.
   def test_a_bf16_base_is_merged_into_a_bf16_model

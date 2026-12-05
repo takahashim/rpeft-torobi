@@ -5,7 +5,7 @@ require "json"
 
 module RPEFT
   module Torobi
-    # `train_lora`: a LoRA fine-tune of a Qwen2 model on torobi, with the defaults of the
+    # `train_lora`: a LoRA fine-tune of a Qwen2 or Llama model on torobi, with the defaults of the
     # Hugging Face `Trainer` that rpeft's Python backend drives, so that the same call is the
     # same fine-tune: AdamW (0.9, 0.999, no weight decay), a rate that falls in a line to zero,
     # gradients clipped to a norm of 1, a log line every `logging_steps` steps with the loss
@@ -15,7 +15,7 @@ module RPEFT
     # adapter's start are MLX's), and the batches, which are padded to one length for the run
     # rather than each to its longest (torobi's graph has a fixed length).
     class Trainer
-      DEFAULT_TARGETS = %w[q_proj v_proj].freeze # PEFT's for qwen2
+      DEFAULT_TARGETS = %w[q_proj v_proj].freeze # PEFT's for qwen2 and llama
       CLIP = 1.0
       EVAL_BATCH = 8
       # A part of a batch holds at most this many tokens: a batch that does not fit is trained in
@@ -69,17 +69,18 @@ module RPEFT
 
       def check_family(base)
         model_type = JSON.parse(File.read(File.join(base, "config.json")))["model_type"]
-        return if model_type == "qwen2"
+        return if %w[qwen2 llama].include?(model_type)
 
         raise ConfigurationError,
               "#{@config["base_model"]} is a #{model_type.inspect} model; torobi and opokay both " \
-              "read Qwen2 and Qwen2.5 (model_type qwen2)"
+              "read Qwen2 and Qwen2.5 (model_type qwen2) and Llama (llama)"
       end
 
       def prepare_text(base)
         text = @text_class.new(base)
         text.check_template!
-        text.check_no_bos!
+        formats = [@config["dataset_format"], @config["eval_dataset_format"]].compact
+        text.check_no_bos!(formats:)
         text
       end
 
