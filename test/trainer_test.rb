@@ -288,10 +288,54 @@ class TrainerTest < Minitest::Test
     assert_match(/cuda/, assert_raises(RPEFT::ConfigurationError) { train(device: "cuda") }.message)
     assert_match(/cpu/, assert_raises(RPEFT::ConfigurationError) { train(device: "cpu") }.message)
 
-    llama = JSON.parse(File.read(File.join(@base, "config.json"))).merge("model_type" => "llama")
-    File.write(File.join(@base, "config.json"), JSON.generate(llama))
+    bert = JSON.parse(File.read(File.join(@base, "config.json"))).merge("model_type" => "bert")
+    File.write(File.join(@base, "config.json"), JSON.generate(bert))
 
     assert_match(/Qwen2/, assert_raises(RPEFT::ConfigurationError) { train }.message)
+  end
+
+  def llama_base(dir = File.join(@tmp, "llama"))
+    TinyModel.write_llama_model(dir)
+  end
+
+  def llama_base_that_never_ends_a_turn(dir = File.join(@tmp, "llama"))
+    base = llama_base(dir)
+    File.write(File.join(base, "generation_config.json"),
+               JSON.generate("eos_token_id" => TinyModel.vocab.size + 1))
+    base
+  end
+
+  def test_a_llama_base_trains_on_chat_data
+    result = train(base_model: llama_base, dataset_path: chat_data, dataset_format: "messages")
+
+    assert_equal @out, result["adapter_path"]
+    refute_empty ::Torobi::AdapterFile.read(@out).tensors
+  end
+
+  # (its tokenizer adds a BOS to every text, which opokay's does not: on messages the template
+  # writes the BOS itself, but a text dataset would be tokenized without it)
+  def test_a_llama_base_is_refused_on_text_data
+    error = assert_raises(RPEFT::ConfigurationError) { train(base_model: llama_base) }
+
+    assert_match(/BOS/, error.message)
+  end
+
+  def test_chat_data_on_a_llama_base_that_never_ends_a_turn_trains_the_eot_row
+    train(base_model: llama_base_that_never_ends_a_turn, dataset_path: chat_data,
+          dataset_format: "messages")
+
+    assert_equal [TinyModel.eot_id], ::Torobi::AdapterFile.read(@out).lora.tokens
+  end
+
+  def test_the_eot_row_is_in_the_merged_llama_model_and_it_now_stops_there
+    base = llama_base_that_never_ends_a_turn
+    train(base_model: base, dataset_path: chat_data, dataset_format: "messages",
+          learning_rate: 5e-2)
+    merged = File.join(@tmp, "merged-llama")
+    RPEFT::Torobi::Merger.new.merge(base_dir: base, adapter_dir: @out, output_dir: merged)
+
+    assert_equal [TinyModel.eot_id, TinyModel.vocab.size + 1],
+                 JSON.parse(File.read(File.join(merged, "generation_config.json")))["eos_token_id"]
   end
 
   def test_a_dataset_problem_is_a_dataset_error

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Llama models are read, beside Qwen2 and Qwen2.5: the trainer's family check takes
+  `model_type: llama`, the chat template may be Llama 3's as well as ChatML, a turn ends at
+  `<|eot_id|>`, and a merged model stops there. A Llama tokenizer adds a BOS to every text,
+  which opokay's does not, so a Llama base is trained on messages data (whose template
+  writes the BOS itself) and refused on text or completion data. opokay 0.1.3 is the
+  minimum now, the first release whose binary reads Llama.
 - torobi 0.1.2 is the minimum now: the tests' safetensors files go through
   `Torobi::ModelFiles::Safetensors`, which 0.1.2 is the first release to hold, rather than a
   header written and read again in the test support.

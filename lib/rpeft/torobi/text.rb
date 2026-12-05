@@ -12,6 +12,8 @@ module RPEFT
     # the ones generation will be given: rpeft-torobi has no second implementation of either.
     class Text
       CHAT_ML = "<|im_start|>"
+      LLAMA_HEADER = "<|start_header_id|>"
+      LLAMA_END = "<|eot_id|>"
 
       # The directory's own files say what the model does with special tokens and templates.
       attr_reader :dir
@@ -44,25 +46,32 @@ module RPEFT
         !template_text.nil?
       end
 
-      # The template is the one opokay writes (ChatML, as Qwen2 does): another would be written
-      # wrongly rather than not at all.
+      # The template is one opokay writes (ChatML, as Qwen2 does, or Llama 3's): another would
+      # be written wrongly rather than not at all.
       def check_template!
         return unless template?
         return if template_text.include?(CHAT_ML)
+        return if llama?
 
         raise ConfigurationError,
-              "the chat template of #{dir} is not ChatML, which is what opokay writes for Qwen2: " \
-              "train on text or instruction data, or with a model that uses it"
+              "the chat template of #{dir} is not one opokay writes (ChatML, or Llama 3's): " \
+              "train on text or instruction data, or with a model that uses one"
       end
 
       # What tokenizing a text adds to it that is not in it: a model that starts every text with a
-      # BOS would need that in the ids, which opokay's `tokenize` does not give.
-      def check_no_bos!
+      # BOS would need that in the ids, which opokay's `tokenize` does not give. A template that
+      # writes the BOS itself, as Llama's does, leaves nothing to add on messages data, whose
+      # ids are the template's for training as they are for generation; any other data would be
+      # tokenized without the BOS the model's own tokenizer adds, so it is refused.
+      def check_no_bos!(formats: [])
         return unless @config["add_bos_token"] == true
+        return if formats.any? && formats.all? { |f| f == "messages" } && template? &&
+                  bos && template_text.include?(bos)
 
         raise ConfigurationError,
               "#{dir} adds a BOS token to every text, which opokay's tokenizer does not: " \
-              "only models that do not (Qwen2) are read"
+              "only models that do not, and messages data on a model whose template writes " \
+              "the BOS itself (Llama), are read"
       end
 
       def eos_id
@@ -90,9 +99,10 @@ module RPEFT
         end
       end
 
-      # The token a turn ends with, as the template writes it (`<|im_end|>` for ChatML).
+      # The token a turn ends with, as the template writes it (`<|im_end|>` for ChatML,
+      # `<|eot_id|>` for Llama 3's).
       def end_of_turn_id
-        ids = encode(["<|im_end|>"]).first
+        ids = encode([llama? ? LLAMA_END : "<|im_end|>"]).first
         ids.size == 1 ? ids.first : nil
       end
 
@@ -108,6 +118,16 @@ module RPEFT
       end
 
       private
+
+      # Whether the template is Llama 3's, which opokay writes for the llama family.
+      def llama?
+        template? && template_text.include?(LLAMA_HEADER) && template_text.include?(LLAMA_END)
+      end
+
+      # The model's BOS token, as text, when its tokenizer config names one.
+      def bos
+        token_content(@config["bos_token"])
+      end
 
       def process
         @process ||= @worker.open(dir, log: nil)

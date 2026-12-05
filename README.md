@@ -73,8 +73,8 @@ replaces `convert_hf_to_gguf.py` and `gguf_new_metadata.py` (`chat_template: fal
 and nothing else of rpeft's export: its checks, and the file written beside its destination and linked into
 place, are rpeft's.
 
-What it covers is a short list for now: **Qwen2 and Qwen2.5 models** (the architecture torobi and opokay
-both read), **on Apple Silicon** (torobi on MLX, opokay on Metal), with an adapter that is a plain LoRA
+What it covers is a short list for now: **Qwen2, Qwen2.5 and Llama models** (the architectures torobi
+and opokay both read), **on Apple Silicon** (torobi on MLX, opokay on Metal), with an adapter that is a plain LoRA
 (rsLoRA, DoRA, trained biases, `modules_to_save` and the like are refused by name rather than merged as
 something they are not). The design, and what is and is not decided, is
 [docs/rpeft-torobi.md in torobi](https://github.com/takahashim/torobi/blob/main/docs/rpeft-torobi.md).
@@ -137,8 +137,8 @@ $ bundle install
 $ bundle exec rake          # rubocop and the tests
 ```
 
-The tests write small Qwen2 models for themselves. Those that need opokay's binary or torobi's compiled
-extension skip without them.
+The tests write small Qwen2 and Llama models for themselves. Those that need opokay's binary or torobi's
+compiled extension skip without them.
 
 `rake parity` trains the same LoRA on rpeft's Python backend and here, with what is random in a run made
 the same in both (the adapter starts where PEFT drew it, the examples come in one order, no dropout), and
