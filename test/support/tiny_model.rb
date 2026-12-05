@@ -111,7 +111,8 @@ module TinyModel
   LLAMA_TEMPLATE = "{{ '<|begin_of_text|>' }}{% for message in messages %}" \
                    "{{ '<|start_header_id|>' + message['role'] + '<|end_header_id|>\\n\\n' + " \
                    "message['content'] + '<|eot_id|>' }}{% endfor %}" \
-                   "{% if add_generation_prompt %}{{ '<|start_header_id|>assistant<|end_header_id|>\\n\\n' }}{% endif %}"
+                   "{% if add_generation_prompt %}" \
+                   "{{ '<|start_header_id|>assistant<|end_header_id|>\\n\\n' }}{% endif %}"
 
   LLAMA_SPLIT = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?" \
                 "[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
@@ -125,16 +126,22 @@ module TinyModel
         "behavior" => "Isolated", "invert" => false },
       { "type" => "ByteLevel", "add_prefix_space" => false }
     ]
+    bos_token = { "SpecialToken" => { "id" => "<|begin_of_text|>", "type_id" => 0 } }
+    sequence = { "Sequence" => { "sequence" => [{ "Variable" => { "name" => "A" } }] } }
+    post_processor = {
+      "type" => "TemplateProcessing",
+      "single" => [bos_token, sequence],
+      "special_tokens" => {
+        "<|begin_of_text|>" => {
+          "id" => "<|begin_of_text|>", "ids" => [begin_of_text_id],
+          "tokens" => ["<|begin_of_text|>"]
+        }
+      }
+    }
     tokenizer = {
       "model" => { "type" => "BPE", "vocab" => vocab, "merges" => ["h e"] },
       "pre_tokenizer" => { "type" => "Sequence", "pretokenizers" => pre_tokenizers },
-      "post_processor" => { "type" => "TemplateProcessing",
-                            "single" => [{ "SpecialToken" => { "id" => "<|begin_of_text|>",
-                                                                "type_id" => 0 } },
-                                         { "Sequence" => { "sequence" => [{ "Variable" => { "name" => "A" } }] } }],
-                            "special_tokens" => { "<|begin_of_text|>" => { "id" => "<|begin_of_text|>",
-                                                                           "ids" => [begin_of_text_id],
-                                                                           "tokens" => ["<|begin_of_text|>"] } } },
+      "post_processor" => post_processor,
       "added_tokens" => added
     }
     config = { "bos_token" => "<|begin_of_text|>", "eos_token" => "<|end_of_text|>",

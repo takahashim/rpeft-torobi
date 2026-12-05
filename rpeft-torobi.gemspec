@@ -23,7 +23,7 @@ Gem::Specification.new do |spec|
   spec.executables = ["rpeft-torobi"]
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "opokay", "~> 0.1", ">= 0.1.3" # carries the opokay binary on arm64-darwin; 0.1.3's reads Llama
+  spec.add_dependency "opokay", "~> 0.1", ">= 0.1.3" # carries the opokay binary; 0.1.3's reads Llama
   spec.add_dependency "rpeft", ">= 0.5"
   spec.add_dependency "torobi", "~> 0.1", ">= 0.1.2"
 
